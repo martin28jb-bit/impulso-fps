@@ -1,0 +1,7 @@
+id=impulso_fps
+name=Impulso FPS (sin root)
+version=v1.2
+versionCode=4
+author=Martin28_tech
+description=Quita el límite de 60 FPS que Android 15 o superior puede poner a los juegos, fija los Hz de la pantalla, baja la resolución por juego y mide los FPS reales antes y después. No simula otro teléfono: si el propio juego se limita a 60, seguirá en 60. Todo se puede deshacer. Android 10 o superior.
+axeronPlugin=10000

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Impulso FPS</title>
+<link rel="stylesheet" href="/internal/insets.css">
+<style>
+:root { --bg:#f4f5f3; --card:#fff; --ink:#1a201c; --soft:#5a655e; --line:#dfe4e0; --main:#0b7a4b; --onmain:#fff; --warn:#8a4b00; --warnbg:#fff1dc; color-scheme:light dark }
+@media (prefers-color-scheme:dark) { :root { --bg:#101412; --card:#1a201d; --ink:#eaf0ec; --soft:#a3b0a8; --line:#2d3631; --main:#4fd394; --onmain:#06281a; --warn:#ffc987; --warnbg:#33260f } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,sans-serif; padding:calc(var(--safe-area-inset-top,0px) + 16px) 16px calc(var(--safe-area-inset-bottom,0px) + 32px) }
+main { max-width:560px; margin:auto; display:grid; grid-template-columns:minmax(0,1fr); gap:14px }
+h1 { font-size:24px; margin:0 } h2 { font-size:17px; margin:0 0 4px }
+p { margin:0 } .soft { color:var(--soft); font-size:14px }
+section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; display:grid; gap:12px; min-width:0 }
+select, button { font:inherit; min-height:48px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--ink); padding:0 14px; width:100%; min-width:0 }
+button { font-weight:600; cursor:pointer } button.main { background:var(--main); color:var(--onmain); border-color:var(--main) }
+button:disabled, select:disabled { opacity:.5 }
+:focus-visible { outline:3px solid var(--main); outline-offset:2px }
+label { display:grid; gap:6px; font-weight:600 } label .soft { font-weight:400 }
+.sw { grid-template-columns:1fr auto; align-items:center; column-gap:12px } .sw input { width:26px; height:26px; accent-color:var(--main) }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+.box { border:1px solid var(--line); border-radius:10px; padding:12px; min-width:0; overflow-wrap:anywhere }
+.num { font-size:32px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums }
+#aviso { background:var(--warnbg); color:var(--warn); border-radius:10px; padding:12px; overflow-wrap:anywhere; position:sticky; top:calc(var(--safe-area-inset-top,0px) + 8px); z-index:1 }
+[hidden] { display:none !important }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Impulso FPS</h1><p class="soft">por Martin28_tech</p><p class="soft" id="equipo">Leyendo el teléfono…</p></header>
+  <p id="aviso" role="status" hidden></p>
+
+  <section>
+    <label>Juego<select id="juego"></select></label>
+  </section>
+
+  <section>
+    <div><h2>Medir FPS reales</h2><p class="soft">Mide una vez sin ajustes y otra con ellos, en la misma partida y con los mismos gráficos. El juego se cierra y se abre de nuevo.</p></div>
+    <label>Empezar a medir en<select id="espera"><option value="30">30 segundos</option><option value="60" selected>1 minuto</option><option value="120">2 minutos</option><option value="180">3 minutos</option></select></label>
+    <button class="main" id="medir">Abrir el juego y medir</button>
+    <button id="cancelar" hidden>Cancelar medición</button>
+    <div class="two">
+      <div class="box"><p class="soft">Sin ajustes</p><p class="num" id="antes">–</p><p class="soft" id="antesd">Sin medir</p></div>
+      <div class="box"><p class="soft">Con ajustes</p><p class="num" id="despues">–</p><p class="soft" id="despuesd">Sin medir</p></div>
+    </div>
+    <p id="veredicto"></p>
+  </section>
+
+  <section>
+    <h2>Ajustes</h2>
+    <label>Hz de la pantalla<select id="hz"></select><span class="soft">Fija la pantalla para todo el teléfono. Gasta más batería.</span></label>
+    <label class="sw"><span>Quitar límite de 60 FPS<br><span class="soft" id="limited"></span></span><input type="checkbox" id="limite"></label>
+    <label>Resolución de este juego<select id="escala"><option value="0">Original</option><option value="0.9">90 %</option><option value="0.8">80 %</option><option value="0.7">70 %</option><option value="0.6">60 %</option><option value="0.5">50 %</option></select><span class="soft" id="escalad">Menos nitidez, menos trabajo para la GPU. Se nota al volver a abrir el juego.</span></label>
+  </section>
+
+  <section>
+    <button id="revertir">Deshacer todo</button>
+    <p class="soft">Este módulo no simula otro teléfono. Si el propio juego se limita a 60 en tu modelo, seguirá en 60. El resultado cambia según el teléfono y el juego: mide antes y después.</p>
+  </section>
+
+  <section>
+    <h2>Martin28_tech</h2>
+    <div class="two"><button id="telegram">Telegram</button><button id="youtube">YouTube</button></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let E = {}, juegos = [], medidas = [], ocupado = false, n = 0;
+
+// motor.sh recibe solo palabras simples: AxManager mete el comando entre comillas dobles.
+function motor(...args) {
+  return new Promise((ok, mal) => {
+    if (!window.ksu) return mal('Abre esta pantalla desde AxManager.');
+    // AxManager da moduleDir como objeto {"path":"…"} o como texto, a veces sin la / inicial.
+    let dir; try { dir = '/' + JSON.stringify(JSON.parse(ksu.moduleInfo()).moduleDir).match(/data\/[\w.\/-]+/)[0] } catch { return mal('AxManager no dio la carpeta del módulo.') }
+    if (args.some(a => !/^[\w.]+$/.test(a))) return mal('Dato inválido.');
+    const cb = 'cb' + (++n);
+    window[cb] = (codigo, out, err) => {
+      delete window[cb];
+      out = String(out || '').trim();
+      if (codigo) mal((out.match(/error: (.*)/) || [])[1] || String(err || '').trim() || 'El comando falló.');
+      else ok(out);
+    };
+    ksu.exec('sh ./motor.sh ' + args.join(' '), JSON.stringify({ cwd: dir }), cb);
+  });
+}
+function avisar(t) { $('aviso').textContent = t || ''; $('aviso').hidden = !t }
+
+function leer(txt) {
+  const [a, b = '', c = ''] = txt.split(/^@@$/m).map(s => s.trim());
+  E = Object.fromEntries(a.split('\n').map(l => { const i = l.indexOf('='); return [l.slice(0, i), l.slice(i + 1)] }));
+  juegos = b.split('\n').filter(Boolean).map(l => { const [p, nombre, escala] = l.split('|'); return { p, nombre, escala } });
+  medidas = c.split('\n').filter(Boolean).map(l => { const [t, p, fps, min, hz, t0, t1, con] = l.split('|'); return { p, fps: +fps, min: +min, hz: +hz, t0: +t0, t1: +t1, con: con || '' } });
+}
+
+function pintar() {
+  $('equipo').textContent = `${E.modelo}, Android ${E.android}, pantalla de hasta ${E.maxhz} Hz`;
+  const antes = $('juego').value || localStorage.juego;
+  const orden = juegos.slice().sort((x, y) => !x.nombre - !y.nombre || (x.nombre || x.p).localeCompare(y.nombre || y.p));
+  const grupo = (titulo, lista) => {
+    if (!lista.length) return [];
+    const g = document.createElement('optgroup'); g.label = titulo;
+    g.append(...lista.map(j => new Option(j.nombre || j.p, j.p))); return [g];
+  };
+  $('juego').replaceChildren(...grupo('Juegos conocidos', orden.filter(j => j.nombre)), ...grupo('Otras apps', orden.filter(j => !j.nombre)));
+  if (juegos.some(j => j.p === antes)) $('juego').value = antes;
+
+  const hz = [60, 90, 120, 144, 165].filter(h => h <= +E.maxhz);
+  $('hz').replaceChildren(new Option('Como estaba', '0'), ...hz.map(h => new Option(h + ' Hz fijos', h)));
+  $('hz').value = E.hz;
+  $('limite').checked = E.limite === '1';
+  $('limited').textContent = +E.sdk < 35 ? 'No aplica: ese límite llegó con Android 15.' : E.limite_ya ? 'Ya estaba quitado en tu teléfono.' :
+    'Quita el tope de Android. Solo se nota si el juego acepta más de 60.';
+  if (+E.sdk < 33) $('escalad').textContent = 'Pide Android 13 o superior.';
+  pintarJuego();
+}
+
+function pintarJuego() {
+  const p = $('juego').value, j = juegos.find(x => x.p === p);
+  if (p) localStorage.juego = p;
+  $('escala').value = j && j.escala || '0';
+  const mias = medidas.filter(m => m.p === p), ult = f => mias.filter(f).pop();
+  const a = ult(m => !m.con), d = ult(m => m.con);
+  const pon = (id, m) => {
+    $(id).textContent = m && m.fps ? Math.round(m.fps) : '–';
+    $(id + 'd').textContent = !m ? 'Sin medir' : !m.fps ? 'No se pudo medir: el juego no estuvo en pantalla.' :
+      `FPS de media, mínimo ${Math.round(m.min)}. Pantalla a ${m.hz || '?'} Hz` + (m.t1 ? `, batería a ${(m.t1 / 10).toFixed(0)} °C` : '') + (m.con ? `. ${m.con}` : '');
+  };
+  pon('antes', a); pon('despues', d);
+  let v = '';
+  if (a && d && a.fps && d.fps) {
+    const dif = Math.round(d.fps) - Math.round(a.fps);
+    v = dif >= 4 ? `Ganaste ${dif} FPS de media.` : dif <= -4 ? `Perdiste ${-dif} FPS. Deshaz los ajustes.` : 'No hay una mejora real: la diferencia es demasiado pequeña.';
+    if (dif < 4 && d.fps <= 63 && d.hz > 60) v += ' El juego sigue cerca de 60: probablemente el límite lo pone el propio juego.';
+  }
+  $('veredicto').textContent = v;
+  bloquear();
+}
+
+function bloquear() {
+  const m = !!E.midiendo, sin = !$('juego').value;
+  $('medir').disabled = ocupado || m || sin; $('medir').textContent = m ? 'Midiendo…' : 'Abrir el juego y medir';
+  $('cancelar').hidden = !m; $('cancelar').disabled = ocupado;
+  $('juego').disabled = ocupado; $('espera').disabled = ocupado || m;
+  $('hz').disabled = $('revertir').disabled = ocupado || m;
+  $('limite').disabled = ocupado || m || +E.sdk < 35;
+  $('escala').disabled = ocupado || m || sin || +E.sdk < 33;
+}
+
+async function cargar() { leer(await motor('estado')); pintar() }
+async function hacer(listo, ...args) {
+  ocupado = true; bloquear(); avisar('');
+  let msg = listo;
+  try { const a = (await motor(...args)).match(/^aviso: (.*)/m); if (a) msg = a[1] } catch (e) { msg = 'No se aplicó: ' + e }
+  try { await cargar() } catch (e) { msg = String(e) }
+  ocupado = false; bloquear(); avisar(msg);
+}
+
+$('juego').onchange = pintarJuego;
+$('hz').onchange = e => hacer(e.target.value === '0' ? 'Hz originales restaurados.' : `Pantalla fijada a ${e.target.value} Hz.`, 'hz', e.target.value);
+$('limite').onchange = e => hacer(e.target.checked ? 'Límite de 60 quitado. Vuelve a abrir el juego.' : 'Límite original restaurado.', 'limite', e.target.checked ? 'on' : 'off');
+$('escala').onchange = e => hacer('Resolución guardada. Cierra y abre el juego.', 'escala', $('juego').value, e.target.value);
+$('medir').onclick = () => hacer('Entra a una partida. Te llegará una notificación al empezar y otra al terminar.', 'medir', $('juego').value, $('espera').value);
+$('cancelar').onclick = () => hacer('Medición cancelada.', 'cancelar');
+$('revertir').onclick = () => hacer('Todo volvió a como estaba.', 'revertir');
+
+for (const red of ['telegram', 'youtube']) $(red).onclick = () => motor('enlace', red).catch(e => avisar(String(e)));
+
+// Al volver del juego, o cada pocos segundos mientras mide, se refrescan los resultados.
+async function refrescar() { if (!ocupado && window.ksu) try { const m = E.midiendo; await cargar(); if (m && !E.midiendo) avisar('Medición terminada.') } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refrescar() });
+setInterval(() => { if (E.midiendo && !document.hidden) refrescar() }, 4000);
+cargar().catch(e => { $('equipo').textContent = ''; avisar(String(e)); bloquear() });
+</script>
+</body>
+</html>
